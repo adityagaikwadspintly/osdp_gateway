@@ -24,7 +24,7 @@ uart_drv_t uart_drv;
 // 	return 0;
 // }
 /* Maximum number of Peripheral Devices (PDs) this CP manages. */
-#define OSDP_MAX_PDS	2
+#define OSDP_MAX_PDS	6
 #define UART_PORT		"ttyACM0"
 
 #define ARG_UNUSED(x) (void)(x)
@@ -108,21 +108,21 @@ typedef struct __attribute__((packed)) {
 #define DCS_LOG_PAYLOAD_SKIP  2   /* 2-byte cmd prefix (0x2506) before the struct */
 #define DCS_LOG_TOTAL_LEN     (DCS_LOG_PAYLOAD_SKIP + sizeof(osdp_dcs_log_test_msg_v1_t))  /* = 8 */
 
-static void write_dcs_log(uint16_t seq_id, uint32_t epoch_time)
+static void write_dcs_log(int pd_address, uint16_t seq_id, uint32_t epoch_time)
 {
     FILE *f = fopen("/home/pi/osdp_dcs_log.csv", "a");
     if (!f) return;
 
     fseek(f, 0, SEEK_END);
     if (ftell(f) == 0)
-        fprintf(f, "wall_time,seq_id,epoch_time\n");
+        fprintf(f, "wall_time, pd_address, seq_id, epoch_time\n");
 
     time_t now = time(NULL);
     struct tm *t = localtime(&now);
     char ts[32];
     strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", t);
 
-    fprintf(f, "%s,%u,%u\n", ts, seq_id, epoch_time);
+    fprintf(f, "%s,%d,%u,%u\n", ts, pd_address, seq_id, epoch_time);
     fclose(f);
 }
 
@@ -167,7 +167,8 @@ int event_callback(void *arg, int pd, struct osdp_event *ev)
 		        memcpy(&msg, ev->mfgrep.data + DCS_LOG_PAYLOAD_SKIP, sizeof(msg));
 		        printf("seq_id      : %u\n", msg.seq_id);
 		        printf("epoch_time  : %u\n", msg.epoch_time);
-		        write_dcs_log(msg.seq_id, msg.epoch_time);
+				printf("pd_address	: %d\n", pd_info[pd].address);
+		        write_dcs_log(pd_info[pd].address, msg.seq_id, msg.epoch_time);
 		    }
 		}
 		break;
