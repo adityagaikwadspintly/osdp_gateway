@@ -61,7 +61,7 @@ $(O)/examples/c/%.o: CCFLAGS_EXTRA=-Iinclude
 
 $(O)/cp_app.elf: $(O)/libosdp.a $(OBJ_CP_APP)
 	@echo "LINK $(@F)"
-	$(Q)$(CC) $(CCFLAGS) examples/c/cp_app.c examples/c/uart_drv.c examples/c/logging.c examples/c/linux_gpio.c -o $@ -Iinclude -Iexamples/c -L$(O) -losdp -lbcm2835
+	$(Q)$(CC) $(CCFLAGS) examples/c/cp_app.c examples/c/uart_drv.c examples/c/logging.c examples/c/linux_gpio.c /home/pi/linux_legacy_files/linux_message_queues.c -o $@ -Iinclude -Iexamples/c -I/home/pi/linux_legacy_files -L$(O) -losdp -lbcm2835
 
 $(O)/pd_app.elf: $(O)/libosdp.a $(OBJ_PD_APP)
 	@echo "LINK $(@F)"

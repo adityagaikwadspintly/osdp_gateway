@@ -9,9 +9,10 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <bcm2835.h>
-#include <time.h>
+#include <string.h>
 #include "uart_drv.h"
 #include "linux_gpio.h"
+#include "/home/pi/linux_legacy_files/linux_message_queues.h"
 
 uart_drv_t uart_drv;
 
@@ -26,6 +27,12 @@ uart_drv_t uart_drv;
 /* Maximum number of Peripheral Devices (PDs) this CP manages. */
 #define OSDP_MAX_PDS	6
 #define UART_PORT		"ttyACM0"
+
+#define DCS_LOG_QUEUE_ID      (key_t)0x0244
+#define DCS_LOG_PAYLOAD_SKIP  1
+#define DCS_LOG_TOTAL_LEN     (DCS_LOG_PAYLOAD_SKIP + sizeof(osdp_dcs_log_test_msg_v1_t))  // = 8
+
+static int dcs_log_queue_id = -1;
 
 #define ARG_UNUSED(x) (void)(x)
 
@@ -91,7 +98,7 @@ static struct osdp_channel cp_channel = {
 static void init_pd_info(void)
 {
     for (int i = 0; i < OSDP_MAX_PDS; i++) {
-        pd_info[i].address      = i;
+        pd_info[i].address      = i+1;
         pd_info[i].baud_rate    = 9600;
         pd_info[i].flags        = OSDP_FLAG_ENABLE_NOTIFICATION;
         // pd_info[i].channel.send = sample_cp_send_func;
@@ -101,30 +108,15 @@ static void init_pd_info(void)
 }
 
 typedef struct __attribute__((packed)) {
+    uint8_t  pd_address;
     uint16_t seq_id;
     uint32_t epoch_time;
 } osdp_dcs_log_test_msg_v1_t;
 
-#define DCS_LOG_PAYLOAD_SKIP  2   /* 2-byte cmd prefix (0x2506) before the struct */
-#define DCS_LOG_TOTAL_LEN     (DCS_LOG_PAYLOAD_SKIP + sizeof(osdp_dcs_log_test_msg_v1_t))  /* = 8 */
-
-static void write_dcs_log(int pd_address, uint16_t seq_id, uint32_t epoch_time)
-{
-    FILE *f = fopen("/home/pi/osdp_dcs_log.csv", "a");
-    if (!f) return;
-
-    fseek(f, 0, SEEK_END);
-    if (ftell(f) == 0)
-        fprintf(f, "wall_time, pd_address, seq_id, epoch_time\n");
-
-    time_t now = time(NULL);
-    struct tm *t = localtime(&now);
-    char ts[32];
-    strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", t);
-
-    fprintf(f, "%s,%d,%u,%u\n", ts, pd_address, seq_id, epoch_time);
-    fclose(f);
-}
+typedef struct __attribute__((packed)) {
+    long int                    msg_type;
+    osdp_dcs_log_test_msg_v1_t payload;
+} dcs_log_queue_msg_t;
 
 int event_callback(void *arg, int pd, struct osdp_event *ev)
 {
@@ -162,14 +154,21 @@ int event_callback(void *arg, int pd, struct osdp_event *ev)
 		    printf("length      : %d\n", ev->mfgrep.length);
 		    LOG_HEX("data        : ", ev->mfgrep.data, ev->mfgrep.length);
 		
-		    if (ev->mfgrep.length == DCS_LOG_TOTAL_LEN) {
-		        osdp_dcs_log_test_msg_v1_t msg;
-		        memcpy(&msg, ev->mfgrep.data + DCS_LOG_PAYLOAD_SKIP, sizeof(msg));
-		        printf("seq_id      : %u\n", msg.seq_id);
-		        printf("epoch_time  : %u\n", msg.epoch_time);
-				printf("pd_address	: %d\n", pd_info[pd].address);
-		        write_dcs_log(pd_info[pd].address, msg.seq_id, msg.epoch_time);
-		    }
+		    if (ev->mfgrep.length == (int)DCS_LOG_TOTAL_LEN) {
+            osdp_dcs_log_test_msg_v1_t msg;
+            memcpy(&msg, ev->mfgrep.data + DCS_LOG_PAYLOAD_SKIP, sizeof(msg));
+			msg.pd_address = (uint8_t)pd_info[pd].address;
+            printf("seq_id      : %u\n", msg.seq_id);
+            printf("epoch_time  : %u\n", msg.epoch_time);
+            printf("pd_address  : %d\n", msg.pd_address);
+
+            dcs_log_queue_msg_t q_msg;
+            q_msg.msg_type = 1;
+            q_msg.payload  = msg;
+            if (write_msg_queue(dcs_log_queue_id, &q_msg, sizeof(dcs_log_queue_msg_t) - sizeof(long int)) != 0) {
+                printf("write_msg_queue failed\n");
+            }
+        }
 		}
 		break;
 
@@ -230,6 +229,13 @@ int main()
 		printf("Failed to open port ret: %d", ret);
 		return -1;
 	}
+
+	dcs_log_queue_id = init_msg_queue(DCS_LOG_QUEUE_ID, 64);
+    if (dcs_log_queue_id < 0) {
+        printf("Failed to init DCS log queue\n");
+        return -1;
+    }
+
 	init_pd_info();
 
 	ctx = osdp_cp_setup(&cp_channel, OSDP_MAX_PDS, pd_info);
