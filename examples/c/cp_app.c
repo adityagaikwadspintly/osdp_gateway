@@ -118,6 +118,23 @@ typedef struct __attribute__((packed)) {
     osdp_dcs_log_test_msg_v1_t payload;
 } dcs_log_queue_msg_t;
 
+static void write_dcs_log_csv(uint8_t pd_address, uint16_t seq_id, uint32_t epoch_time, const char *status)
+{
+    FILE *f = fopen("/home/pi/osdp_dcs_log.csv", "a");
+    if (!f) {
+        printf("Failed to open dcs log csv\n");
+        return;
+    }
+
+    fseek(f, 0, SEEK_END);
+    if (ftell(f) == 0) {
+        fprintf(f, "pd_address,seq_id,epoch_time,status\n");
+    }
+
+    fprintf(f, "%d,%u,%u,%s\n", pd_address, seq_id, epoch_time, status);
+    fclose(f);
+}
+
 int event_callback(void *arg, int pd, struct osdp_event *ev)
 {
 	ARG_UNUSED(arg);
@@ -155,20 +172,22 @@ int event_callback(void *arg, int pd, struct osdp_event *ev)
 		    LOG_HEX("data        : ", ev->mfgrep.data, ev->mfgrep.length);
 		
 		    if (ev->mfgrep.length == (int)DCS_LOG_TOTAL_LEN) {
-            osdp_dcs_log_test_msg_v1_t msg;
-            memcpy(&msg, ev->mfgrep.data + DCS_LOG_PAYLOAD_SKIP, sizeof(msg));
-			msg.pd_address = (uint8_t)pd_info[pd].address;
-            printf("seq_id      : %u\n", msg.seq_id);
-            printf("epoch_time  : %u\n", msg.epoch_time);
-            printf("pd_address  : %d\n", msg.pd_address);
-
-            dcs_log_queue_msg_t q_msg;
-            q_msg.msg_type = 1;
-            q_msg.payload  = msg;
-            if (write_msg_queue(dcs_log_queue_id, &q_msg, sizeof(dcs_log_queue_msg_t) - sizeof(long int)) != 0) {
-                printf("write_msg_queue failed\n");
-            }
-        }
+		        osdp_dcs_log_test_msg_v1_t msg;
+		        memcpy(&msg, ev->mfgrep.data + DCS_LOG_PAYLOAD_SKIP, sizeof(msg));
+		        msg.pd_address = (uint8_t)pd_info[pd].address;
+		        printf("seq_id      : %u\n", msg.seq_id);
+		        printf("epoch_time  : %u\n", msg.epoch_time);
+		        printf("pd_address  : %d\n", msg.pd_address);
+			
+		        dcs_log_queue_msg_t q_msg;
+		        q_msg.msg_type = 1;
+		        q_msg.payload  = msg;
+		        int qret = write_msg_queue(dcs_log_queue_id, &q_msg, sizeof(dcs_log_queue_msg_t) - sizeof(long int));
+		        if (qret != 0) {
+		            printf("write_msg_queue failed\n");
+		        }
+		        write_dcs_log_csv(msg.pd_address, msg.seq_id, msg.epoch_time, qret == 0 ? "OK" : "FAILED");
+		    }
 		}
 		break;
 
