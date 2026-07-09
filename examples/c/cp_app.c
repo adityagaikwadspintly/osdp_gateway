@@ -25,8 +25,8 @@ uart_drv_t uart_drv;
 // 	return 0;
 // }
 /* Maximum number of Peripheral Devices (PDs) this CP manages. */
-#define OSDP_MAX_PDS	6
-#define UART_PORT		"ttyACM0"
+#define OSDP_MAX_PDS	8
+#define UART_PORT		"ttyAMA1"
 
 #define DCS_LOG_QUEUE_ID      (key_t)0x0244
 #define DCS_LOG_PAYLOAD_SKIP  1
